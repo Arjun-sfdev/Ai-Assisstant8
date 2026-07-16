@@ -1,4 +1,4 @@
-import os
+import sys
 import threading
 from django.apps import AppConfig
 
@@ -9,7 +9,7 @@ class CoreConfig(AppConfig):
     _started = False
 
     def ready(self):
-        if os.environ.get("RUN_MAIN") not in (None, "true"):
+        if "runserver" not in sys.argv:
             return
         if CoreConfig._started:
             return
