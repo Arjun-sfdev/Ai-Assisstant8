@@ -9,6 +9,7 @@ const modeVoiceBtn = document.getElementById('modeVoiceBtn');
 const textPanel = document.getElementById('textPanel');
 const voicePanel = document.getElementById('voicePanel');
 const voiceCaption = document.getElementById('voiceCaption');
+const centerEl = document.querySelector('.center');
 
 function tick(){
   document.getElementById('clock').textContent = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
@@ -34,17 +35,51 @@ function setState(state, label){
   if(window.OrbitBG) window.OrbitBG.setState(state);
 }
 
+function scrollToBottom(){
+  transcript.scrollTop = transcript.scrollHeight;
+}
+
 function addMessage(role, text, spoken){
+  centerEl.classList.add('started');
   const div = document.createElement('div');
   div.className = 'msg ' + role;
   const roleLabel = role === 'user' ? 'You' : 'Orbit';
   const eq = spoken ? '<span class="mini-eq"><span></span><span></span><span></span></span>' : '';
-  div.innerHTML = '<span class="role">' + roleLabel + eq + '</span>' + text;
+  div.innerHTML = '<span class="role">' + roleLabel + eq + '</span><div class="msg-body"></div>';
+  div.querySelector('.msg-body').innerHTML = window.marked ? marked.parse(text) : text;
   transcript.appendChild(div);
-  transcript.scrollTop = transcript.scrollHeight;
+  scrollToBottom();
+  return div;
 }
 
-// ---- WebSocket connection to the always-on backend ----
+// ---- streaming assistant message ----
+let streamingDiv = null;
+let streamingBuffer = '';
+
+function startStreamingMessage(){
+  centerEl.classList.add('started');
+  streamingBuffer = '';
+  const div = document.createElement('div');
+  div.className = 'msg assistant streaming';
+  div.innerHTML = '<span class="role">Orbit</span><div class="msg-body"></div>';
+  transcript.appendChild(div);
+  streamingDiv = div;
+  scrollToBottom();
+}
+
+function appendStreamingChunk(text){
+  if(!streamingDiv) startStreamingMessage();
+  streamingBuffer += text;
+  streamingDiv.querySelector('.msg-body').innerHTML = window.marked ? marked.parse(streamingBuffer) : streamingBuffer;
+  scrollToBottom();
+}
+
+function endStreamingMessage(){
+  if(streamingDiv) streamingDiv.classList.remove('streaming');
+  streamingDiv = null;
+}
+
+// ---- WebSocket ----
 const wsProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
 const socket = new WebSocket(`${wsProtocol}://${window.location.host}/ws/assistant/`);
 
@@ -57,34 +92,37 @@ socket.onmessage = (event) => {
   if(data.kind === 'state'){
     const labels = {
       idle: 'idle — always listening for "Hey Jarvis"',
-      listening: 'listening…',
-      thinking: 'thinking…',
-      speaking: 'speaking…'
+      listening: 'listening…', thinking: 'thinking…', speaking: 'speaking…'
     };
     setState(data.state, labels[data.state] || data.state);
     if(data.state === 'listening') { switchMode('voice'); voiceCaption.textContent = ''; }
   }
 
-  if(data.kind === 'message'){
+  if(data.kind === 'message'){ // used only for voice-transcribed user turns
     addMessage(data.role, data.text, data.spoken);
     if(data.spoken && data.role === 'user') voiceCaption.textContent = data.text;
   }
 
+  if(data.kind === 'stream_start') startStreamingMessage();
+  if(data.kind === 'stream_chunk') appendStreamingChunk(data.text);
+  if(data.kind === 'stream_end') endStreamingMessage();
+
   if(data.kind === 'audio'){
     const audio = new Audio(data.url);
-    audio.play().catch(err => console.warn('Autoplay blocked, click page once first:', err));
+    audio.play().catch(err => console.warn('Autoplay blocked, click the page once first:', err));
   }
 };
 
 sendBtn.addEventListener('click', () => {
   const val = chatInput.value.trim();
   if(!val) return;
+  addMessage('user', val, false);       // instant local render — no round-trip wait
   socket.send(JSON.stringify({type:'text_message', text: val}));
   chatInput.value = '';
 });
 chatInput.addEventListener('keydown', e => { if(e.key === 'Enter') sendBtn.click(); });
 
-// ---- Brief overlay ----
+// ---- Brief overlay (unchanged) ----
 const briefBtn = document.getElementById('briefBtn');
 const briefOverlay = document.getElementById('briefOverlay');
 const flash = document.getElementById('flash');
@@ -107,13 +145,9 @@ function scrambleText(el, finalText, duration){
     if(frame > totalFrames){ el.textContent = finalText; clearInterval(interval); }
   }, 30);
 }
-
 function openBrief(){
   flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go');
-  setTimeout(() => {
-    briefOverlay.classList.add('open');
-    scrambleText(hudTitle, "TODAY'S BRIEF", 500);
-  }, 140);
+  setTimeout(() => { briefOverlay.classList.add('open'); scrambleText(hudTitle, "TODAY'S BRIEF", 500); }, 140);
 }
 function closeBrief(){
   flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go');
