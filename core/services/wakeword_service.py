@@ -6,7 +6,7 @@ CHUNK = 1280
 
 
 def listen_for_wakeword(wakeword="hey_jarvis", on_detected=None):
-    model = Model(wakeword_models=[wakeword])
+    model = Model(wakeword_models=[wakeword], inference_framework="onnx")
     pa = pyaudio.PyAudio()
     stream = pa.open(rate=16000, channels=1, format=pyaudio.paInt16,
                       input=True, frames_per_buffer=CHUNK)
