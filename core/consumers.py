@@ -1,7 +1,7 @@
 import json
 from channels.generic.websocket import AsyncWebsocketConsumer
 from asgiref.sync import sync_to_async
-from .services.llm_service import ask_llm
+from .services.llm_service import ask_llm_streaming
 
 GROUP = "assistant"
 
@@ -18,22 +18,11 @@ class AssistantConsumer(AsyncWebsocketConsumer):
         data = json.loads(text_data)
         if data.get("type") == "text_message":
             user_text = data["text"]
-
-            await self.channel_layer.group_send(GROUP, {
-                "type": "assistant_event",
-                "payload": {"kind": "message", "role": "user", "text": user_text, "spoken": False},
-            })
             await self.channel_layer.group_send(GROUP, {
                 "type": "assistant_event",
                 "payload": {"kind": "state", "state": "thinking"},
             })
-
-            reply = await sync_to_async(ask_llm)(user_text)
-
-            await self.channel_layer.group_send(GROUP, {
-                "type": "assistant_event",
-                "payload": {"kind": "message", "role": "assistant", "text": reply, "spoken": False},
-            })
+            await sync_to_async(ask_llm_streaming)(user_text)
             await self.channel_layer.group_send(GROUP, {
                 "type": "assistant_event",
                 "payload": {"kind": "state", "state": "idle"},
